@@ -3,6 +3,7 @@ import verif.driver
 import os
 import numpy as np
 import tempfile
+from unittest.mock import patch
 
 np.seterr("raise")
 
@@ -317,6 +318,34 @@ class IntegrationTest(unittest.TestCase):
         self.run_with_image(
             "verif examples/raw.txt examples/kf.txt -m ets -type mapimpact -r 1 -legfs 0"
         )
+
+    def test_location_info_defaults_for_maps(self):
+        cases = (("mae", "map"), ("mae", "maprank"), ("mae", "mapimpact"),
+                 ("obsfcst", "map"))
+        for metric, plot_type in cases:
+            for filename in (None, "output.png"):
+                with self.subTest(metric=metric, plot_type=plot_type, filename=filename):
+                    command = (
+                        "verif examples/raw.txt examples/kf.txt -m %s -type %s"
+                        % (metric, plot_type)
+                    )
+                    if filename is not None:
+                        command += " -f " + filename
+                    with patch.object(verif.output.Output, "_save_plot", autospec=True) as save_plot:
+                        self.run_command(command)
+                    output = save_plot.call_args.args[0]
+                    self.assertEqual(output.locinfo, filename is None)
+                    self.assertEqual(
+                        bool(output._location_info_artists), filename is None
+                    )
+                    output._clear_location_info()
+
+    def test_location_info_disabled_for_non_map(self):
+        with patch.object(verif.output.Output, "_save_plot", autospec=True) as save_plot:
+            self.run_command("verif examples/raw.txt -m mae")
+        output = save_plot.call_args.args[0]
+        self.assertFalse(output.locinfo)
+        self.assertFalse(output._location_info_artists)
 
     def test_fss(self):
         self.run_with_image("verif examples/raw.txt examples/kf.txt -m fss -r 5")

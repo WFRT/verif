@@ -1,4 +1,6 @@
+from types import SimpleNamespace
 import unittest
+import matplotlib.pyplot as plt
 import verif.axis
 import verif.data
 import verif.metric
@@ -17,6 +19,27 @@ class TestOutput(unittest.TestCase):
 
         output.axis = verif.axis.Time()
         output.text(data)
+
+    def test_location_info_on_pick(self):
+        fig, axes = plt.subplots()
+        points = axes.scatter([1, 2], [3, 4])
+        output = verif.output.Standard(verif.metric.Mae())
+        output.locinfo = True
+        output._add_location_info(axes, points, np.array([42, 43]))
+
+        event = SimpleNamespace(
+            artist=points,
+            mouseevent=SimpleNamespace(inaxes=axes, xdata=1, ydata=3),
+            ind=np.array([1]),
+        )
+        fig.canvas.callbacks.process("pick_event", event)
+
+        self.assertEqual(points.get_picker(), 5)
+        self.assertEqual(len(axes.texts), 1)
+        self.assertEqual(axes.texts[0].get_text(), "ID: 43")
+        self.assertTrue(axes.texts[0].get_visible())
+        output._clear_location_info()
+        plt.close(fig)
 
 
 class TestStandard(unittest.TestCase):

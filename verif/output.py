@@ -156,6 +156,10 @@ class Output(object):
         self.lw = [2]
         self.ms = [8]
         self.map_type = None
+        self.locinfo = False
+        self._location_info_artists = {}
+        self._location_info_annotations = {}
+        self._location_info_connections = {}
         self.quantiles = None
         self.right = None
         self.show_margin = True
@@ -216,6 +220,7 @@ class Output(object):
     def plot(self, data):
         """ Call this to create a plot
         """
+        self._clear_location_info()
         mpl.clf()
         self._plot_core(data)
         self._adjust_axes(data)
@@ -225,6 +230,7 @@ class Output(object):
     def plot_rank(self, data):
         """ Call this to create a rank plot
         """
+        self._clear_location_info()
         mpl.clf()
         self._plot_rank_core(data)
         self._adjust_axes(data)
@@ -234,6 +240,7 @@ class Output(object):
     def plot_impact(self, data):
         """ Call this to create a impact plot
         """
+        self._clear_location_info()
         mpl.clf()
         self._plot_impact_core(data)
         self._adjust_axes(data)
@@ -243,6 +250,7 @@ class Output(object):
     def plot_mapimpact(self, data):
         """ Call this to create a impact plot
         """
+        self._clear_location_info()
         mpl.clf()
         self._plot_mapimpact_core(data)
         self._adjust_axes(data)
@@ -362,6 +370,7 @@ class Output(object):
 
     # Draws a map of the data
     def map(self, data):
+        self._clear_location_info()
         mpl.clf()
         self._map_core(data)
         self._adjust_axes(data)
@@ -783,6 +792,63 @@ class Output(object):
 
         return map, x0, y0
 
+    def _add_location_info(self, axes, points, location_ids):
+        if not self.locinfo or self.filename is not None or len(location_ids) == 0:
+            return
+
+        points.set_picker(5)
+        self._location_info_artists[points] = (axes, np.asarray(location_ids))
+        canvas = axes.figure.canvas
+        if canvas not in self._location_info_connections:
+            self._location_info_connections[canvas] = canvas.mpl_connect(
+                "pick_event", self._on_location_pick
+            )
+
+    def _on_location_pick(self, event):
+        location_info = self._location_info_artists.get(event.artist)
+        if location_info is None:
+            return
+
+        axes, location_ids = location_info
+        mouse_event = event.mouseevent
+        if (mouse_event.inaxes is not axes or mouse_event.xdata is None
+                or mouse_event.ydata is None):
+            return
+
+        indices = np.asarray(event.ind).reshape(-1)
+        if len(indices) == 0:
+            return
+        index = int(indices[0])
+        if index < 0 or index >= len(location_ids):
+            return
+
+        annotation = self._location_info_annotations.get(axes)
+        if annotation is None:
+            annotation = axes.annotate(
+                "",
+                xy=(mouse_event.xdata, mouse_event.ydata),
+                xytext=(8, 8),
+                textcoords="offset points",
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="white",
+                          edgecolor="black", alpha=0.9),
+                arrowprops=dict(arrowstyle="->", color="black"),
+                visible=False,
+                zorder=10,
+            )
+            self._location_info_annotations[axes] = annotation
+
+        annotation.xy = (mouse_event.xdata, mouse_event.ydata)
+        annotation.set_text("ID: %s" % location_ids[index])
+        annotation.set_visible(True)
+        axes.figure.canvas.draw_idle()
+
+    def _clear_location_info(self):
+        for canvas, connection_id in self._location_info_connections.items():
+            canvas.mpl_disconnect(connection_id)
+        self._location_info_connections.clear()
+        self._location_info_artists.clear()
+        self._location_info_annotations.clear()
+
 
 class Standard(Output):
     """
@@ -1007,8 +1073,12 @@ class Standard(Output):
         plotargs = self._get_transform_args()
         plotargs["edgecolors"] = 'k'
 
-        map.scatter(x0[I1], y0[I1], s=sizes[I1], color="r", label="%s is %s" % (labels[0], label), **plotargs)
-        map.scatter(x0[I0], y0[I0], s=sizes[I0], color="b", label="%s is %s" % (labels[1], label), **plotargs)
+        positive_points = map.scatter(x0[I1], y0[I1], s=sizes[I1], color="r",
+                                      label="%s is %s" % (labels[0], label), **plotargs)
+        negative_points = map.scatter(x0[I0], y0[I0], s=sizes[I0], color="b",
+                                      label="%s is %s" % (labels[1], label), **plotargs)
+        self._add_location_info(map, positive_points, ids[I1])
+        self._add_location_info(map, negative_points, ids[I0])
         if self.legfs > 0:
             mpl.legend(loc=self.leg_loc, prop={'size': self.legfs})
 
@@ -1250,7 +1320,9 @@ class Standard(Output):
             plotargs = self._get_transform_args()
 
             if self.show_missing:
-                map.plot(x0[is_invalid], y0[is_invalid], 'kx', ms=0.8 * opts['ms'], **plotargs)
+                missing_points, = map.plot(x0[is_invalid], y0[is_invalid], 'kx',
+                                           ms=0.8 * opts['ms'], **plotargs)
+                self._add_location_info(map, missing_points, ids[is_invalid])
 
             isMax = (y[:, f] == np.amax(y, 1)) &\
                     (y[:, f] > np.mean(y, 1) + minDiff)
@@ -1269,9 +1341,15 @@ class Standard(Output):
                         **plotargs)
                 lmin = map.scatter(x0[isMin], y0[isMin], s=s, c=c1, edgecolors='k', **plotargs)
                 lmax = map.scatter(x0[isMax], y0[isMax], s=s, c=c0, edgecolors='k', **plotargs)
+                self._add_location_info(map, lsimilar, ids[is_valid])
+                self._add_location_info(map, lmin, ids[isMin])
+                self._add_location_info(map, lmax, ids[isMax])
+                if lmissing is not None:
+                    self._add_location_info(map, lmissing, ids[is_invalid])
             else:
                 cs = map.scatter(x0[is_valid], y0[is_valid], c=y[is_valid, f], s=s, vmin=clim[0],
                         vmax=clim[1], cmap=cmap, edgecolors='k', **plotargs)
+                self._add_location_info(map, cs, ids[is_valid])
                 # Use a smaler marker size for missing, since otherwise the x's are a bit dominating
                 # map.scatter(x0[is_invalid], y0[is_invalid], c='k', s=s*0.8, marker="x")
                 # import matplotlib
@@ -1681,12 +1759,15 @@ class ObsFcst(Output):
             plotargs = self._get_transform_args()
 
             if self.show_missing:
-                map.plot(x0[is_invalid], y0[is_invalid], 'kx', ms=0.8 * opts['ms'], **plotargs)
+                missing_points, = map.plot(x0[is_invalid], y0[is_invalid], 'kx',
+                                           ms=0.8 * opts['ms'], **plotargs)
+                self._add_location_info(map, missing_points, ids[is_invalid])
 
             s = opts['ms']**2
 
             cs = map.scatter(x0[is_valid], y0[is_valid], c=y[is_valid, f], s=s, vmin=clim[0],
                     vmax=clim[1], cmap=cmap, edgecolors='k', **plotargs)
+            self._add_location_info(map, cs, ids[is_valid])
             # Use a smaler marker size for missing, since otherwise the x's are a bit dominating
             # map.scatter(x0[is_invalid], y0[is_invalid], c='k', s=s*0.8, marker="x")
             # import matplotlib

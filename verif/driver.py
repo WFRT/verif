@@ -648,6 +648,7 @@ def run(argv):
         pl.annotate = annotate
     if annotation_format is not None:
         pl.annotation_format = annotation_format
+    pl.locinfo = plot_type in ["map", "maprank", "mapimpact"] and ofile is None
     pl.grid = grid
     if cmap is not None:
         pl.cmap = cmap
@@ -800,7 +801,7 @@ def show_description(data=None):
     s += format_argument("-title text", "Custom title to chart top") + "\n"
     s += format_argument("-titlefs size", "Font size for title.") + "\n"
     s += format_argument("-top value", "Top boundary location for saved figure [range 0-1].  Must be greater than -bottom.") + "\n"
-    s += format_argument("-type type", "One of 'plot' (default), 'text', 'csv', 'map', 'rank', 'maprank', 'impact', or 'mapimpact'.") + "\n"
+    s += format_argument("-type type", "One of 'plot' (default), 'text', 'csv', 'map', 'rank', 'maprank', 'impact', or 'mapimpact'. Interactive maps show a location ID when a point is clicked; this requires an interactive plotting backend and no -f option.") + "\n"
     s += format_argument("-xlabel text", "Custom x-axis label") + "\n"
     s += format_argument("-xlim limits", "Force x-axis limits to the two values lower,upper") + "\n"
     s += format_argument("-xlog", "Use a logarithmic x-axis") + "\n"
