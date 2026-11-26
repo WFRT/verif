@@ -160,6 +160,7 @@ class Output(object):
         self._location_info_artists = {}
         self._location_info_annotations = {}
         self._location_info_connections = {}
+        self._location_info_last_pick = {}
         self.quantiles = None
         self.right = None
         self.show_margin = True
@@ -792,16 +793,21 @@ class Output(object):
 
         return map, x0, y0
 
-    def _add_location_info(self, axes, points, location_ids):
+    def _add_location_info(self, axes, points, location_ids, observation_counts=None,
+                           scores=None, elevations=None, event_counts=None):
         if not self.locinfo or self.filename is not None or len(location_ids) == 0:
             return
 
         points.set_picker(5)
-        self._location_info_artists[points] = (axes, np.asarray(location_ids))
+        self._location_info_artists[points] = (
+            axes, np.asarray(location_ids), observation_counts, scores,
+            elevations, event_counts
+        )
         canvas = axes.figure.canvas
         if canvas not in self._location_info_connections:
-            self._location_info_connections[canvas] = canvas.mpl_connect(
-                "pick_event", self._on_location_pick
+            self._location_info_connections[canvas] = (
+                canvas.mpl_connect("pick_event", self._on_location_pick),
+                canvas.mpl_connect("button_press_event", self._on_location_click),
             )
 
     def _on_location_pick(self, event):
@@ -809,7 +815,7 @@ class Output(object):
         if location_info is None:
             return
 
-        axes, location_ids = location_info
+        axes, location_ids, observation_counts, scores, elevations, event_counts = location_info
         mouse_event = event.mouseevent
         if (mouse_event.inaxes is not axes or mouse_event.xdata is None
                 or mouse_event.ydata is None):
@@ -822,6 +828,7 @@ class Output(object):
         if index < 0 or index >= len(location_ids):
             return
 
+        self._location_info_last_pick[axes.figure.canvas] = mouse_event
         annotation = self._location_info_annotations.get(axes)
         if annotation is None:
             annotation = axes.annotate(
@@ -838,14 +845,39 @@ class Output(object):
             self._location_info_annotations[axes] = annotation
 
         annotation.xy = (mouse_event.xdata, mouse_event.ydata)
-        annotation.set_text("ID: %s" % location_ids[index])
+        text = "ID: %s" % location_ids[index]
+        if elevations is not None and np.isfinite(elevations[index]):
+            text += "\nelev: %.8g m" % elevations[index]
+        if observation_counts is not None:
+            text += "\nn obs-fcst: %d" % observation_counts[index]
+        if event_counts is not None:
+            for label, count in event_counts[index]:
+                text += "\nn observed events%s: %d" % (label, count)
+        if scores is not None:
+            text += "\nscore: %.2f" % scores[index]
+        annotation.set_text(text)
         annotation.set_visible(True)
         axes.figure.canvas.draw_idle()
 
+    def _on_location_click(self, event):
+        canvas = event.canvas
+        picked = self._location_info_last_pick.pop(canvas, None) is event
+        if event.button != 1 or canvas.widgetlock.locked() or picked:
+            return
+        changed = False
+        for axes, annotation in self._location_info_annotations.items():
+            if axes.figure.canvas is canvas and annotation.get_visible():
+                annotation.set_visible(False)
+                changed = True
+        if changed:
+            canvas.draw_idle()
+
     def _clear_location_info(self):
-        for canvas, connection_id in self._location_info_connections.items():
-            canvas.mpl_disconnect(connection_id)
+        for canvas, connection_ids in self._location_info_connections.items():
+            for connection_id in connection_ids:
+                canvas.mpl_disconnect(connection_id)
         self._location_info_connections.clear()
+        self._location_info_last_pick.clear()
         self._location_info_artists.clear()
         self._location_info_annotations.clear()
 
@@ -1077,8 +1109,8 @@ class Standard(Output):
                                       label="%s is %s" % (labels[0], label), **plotargs)
         negative_points = map.scatter(x0[I0], y0[I0], s=sizes[I0], color="b",
                                       label="%s is %s" % (labels[1], label), **plotargs)
-        self._add_location_info(map, positive_points, ids[I1])
-        self._add_location_info(map, negative_points, ids[I0])
+        self._add_location_info(map, positive_points, ids[I1], elevations=elevs[I1])
+        self._add_location_info(map, negative_points, ids[I0], elevations=elevs[I0])
         if self.legfs > 0:
             mpl.legend(loc=self.leg_loc, prop={'size': self.legfs})
 
@@ -1322,7 +1354,8 @@ class Standard(Output):
             if self.show_missing:
                 missing_points, = map.plot(x0[is_invalid], y0[is_invalid], 'kx',
                                            ms=0.8 * opts['ms'], **plotargs)
-                self._add_location_info(map, missing_points, ids[is_invalid])
+                self._add_location_info(map, missing_points, ids[is_invalid],
+                                        elevations=elevs[is_invalid])
 
             isMax = (y[:, f] == np.amax(y, 1)) &\
                     (y[:, f] > np.mean(y, 1) + minDiff)
@@ -1341,15 +1374,43 @@ class Standard(Output):
                         **plotargs)
                 lmin = map.scatter(x0[isMin], y0[isMin], s=s, c=c1, edgecolors='k', **plotargs)
                 lmax = map.scatter(x0[isMax], y0[isMax], s=s, c=c0, edgecolors='k', **plotargs)
-                self._add_location_info(map, lsimilar, ids[is_valid])
-                self._add_location_info(map, lmin, ids[isMin])
-                self._add_location_info(map, lmax, ids[isMax])
+                self._add_location_info(map, lsimilar, ids[is_valid], elevations=elevs[is_valid])
+                self._add_location_info(map, lmin, ids[isMin], elevations=elevs[isMin])
+                self._add_location_info(map, lmax, ids[isMax], elevations=elevs[isMax])
                 if lmissing is not None:
-                    self._add_location_info(map, lmissing, ids[is_invalid])
+                    self._add_location_info(map, lmissing, ids[is_invalid],
+                                            elevations=elevs[is_invalid])
             else:
                 cs = map.scatter(x0[is_valid], y0[is_valid], c=y[is_valid, f], s=s, vmin=clim[0],
                         vmax=clim[1], cmap=cmap, edgecolors='k', **plotargs)
-                self._add_location_info(map, cs, ids[is_valid])
+                observation_counts = None
+                event_counts = None
+                if self.locinfo and self.filename is None and data.has_obs_fcst():
+                    observation_counts = []
+                    if isinstance(self._metric, verif.metric.Contingency):
+                        event_counts = []
+                        intervals = verif.util.get_intervals(self.bin_type, self.thresholds)
+                    for location_index in np.flatnonzero(is_valid):
+                        obs, fcst = data.get_scores(
+                            [verif.field.Obs(), verif.field.Fcst()], f,
+                            verif.axis.Location(), location_index
+                        )
+                        valid = ~np.isnan(obs) & ~np.isnan(fcst)
+                        obs, fcst = obs[valid], fcst[valid]
+                        observation_counts.append(len(obs))
+                        if event_counts is not None:
+                            matches = []
+                            for interval in intervals:
+                                if len(obs):
+                                    a, _, c, _ = self._metric._compute_abcd(obs, fcst, interval)
+                                    count = int(a + c)
+                                else:
+                                    count = 0
+                                label = " " + str(interval) if len(intervals) > 1 else ""
+                                matches.append((label, count))
+                            event_counts.append(matches)
+                self._add_location_info(map, cs, ids[is_valid], observation_counts,
+                                        y[is_valid, f], elevs[is_valid], event_counts)
                 # Use a smaler marker size for missing, since otherwise the x's are a bit dominating
                 # map.scatter(x0[is_invalid], y0[is_invalid], c='k', s=s*0.8, marker="x")
                 # import matplotlib
@@ -1761,13 +1822,15 @@ class ObsFcst(Output):
             if self.show_missing:
                 missing_points, = map.plot(x0[is_invalid], y0[is_invalid], 'kx',
                                            ms=0.8 * opts['ms'], **plotargs)
-                self._add_location_info(map, missing_points, ids[is_invalid])
+                self._add_location_info(map, missing_points, ids[is_invalid],
+                                        elevations=elevs[is_invalid])
 
             s = opts['ms']**2
 
             cs = map.scatter(x0[is_valid], y0[is_valid], c=y[is_valid, f], s=s, vmin=clim[0],
                     vmax=clim[1], cmap=cmap, edgecolors='k', **plotargs)
-            self._add_location_info(map, cs, ids[is_valid])
+            self._add_location_info(map, cs, ids[is_valid], scores=y[is_valid, f],
+                                    elevations=elevs[is_valid])
             # Use a smaler marker size for missing, since otherwise the x's are a bit dominating
             # map.scatter(x0[is_invalid], y0[is_invalid], c='k', s=s*0.8, marker="x")
             # import matplotlib
