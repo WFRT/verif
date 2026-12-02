@@ -91,6 +91,9 @@ def run(argv):
     list_times = False
     list_dates = False
     map_type = None
+    nminobs = None
+    nminscore = None
+    nminobsevent = None
     xlog = False
     ylog = False
     cmap = None
@@ -286,6 +289,19 @@ def run(argv):
                     map_type = arg_next
                     if map_type not in verif.output.allowedMapTypes:
                         verif.util.error("Unknown maptype '%s'" % map_type)
+                elif arg in ["-nminobs", "-nminscore", "-nminobsevent"]:
+                    try:
+                        value = int(arg_next)
+                    except ValueError:
+                        verif.util.error("%s must be a non-negative integer" % arg)
+                    if value < 0:
+                        verif.util.error("%s must be a non-negative integer" % arg)
+                    if arg == "-nminobs":
+                        nminobs = value
+                    elif arg == "-nminscore":
+                        nminscore = value
+                    else:
+                        nminobsevent = value
                 elif arg == "-obs":
                     obs_field = verif.field.get(arg_next)
                 elif arg == "-fcst":
@@ -494,6 +510,13 @@ def run(argv):
                 pl = verif.output.Standard(m)
         else:
             verif.util.error("Type not understood")
+
+    if nminobs is not None or nminscore is not None or nminobsevent is not None:
+        if plot_type != "map" or not isinstance(pl, verif.output.Standard):
+            verif.util.error("-nminobs, -nminscore and -nminobsevent require a standard score map (-type map)")
+        pl.nminobs = nminobs
+        pl.nminscore = nminscore
+        pl.nminobsevent = nminobsevent
 
     # Rest dimension of '-x' is not allowed
     if axis is not None and not pl.supports_x:
@@ -789,6 +812,9 @@ def show_description(data=None):
     s += format_argument("-ls styles", "Comma-separated list of line styles, such as -,--. Styles are repeated if there are more lines than styles.") + "\n"
     s += format_argument("-lw width", "Comma-separated list of line widths") + "\n"
     s += format_argument("-maptype type", "One of 'simple', 'sat', or 'topo'.  'simple' shows a basic ocean/lakes/land map, 'sat' shows a satellite image, and 'topo' a topographical map. Only relevant when '-type map' has been selected.") + "\n"
+    s += format_argument("-nminobs value", "On standard score maps, hide locations with fewer than this number of valid observations and log their IDs and counts. Requires observations.") + "\n"
+    s += format_argument("-nminobsevent value", "On contingency score maps, hide locations with fewer than this number of observed events (the map bubble count) and log their IDs and counts. Ignored with a warning for multiple event intervals or scores without observed-event counts.") + "\n"
+    s += format_argument("-nminscore value", "On standard score maps, hide locations with fewer than this number of valid observation-forecast pairs (the map bubble count) and log their IDs and counts. Requires observations and forecasts; this count may differ from the cases used by probabilistic or precomputed scores.") + "\n"
     s += format_argument("-ma markers", "Comma-separated list of markers (e.g.  o,*,x)") + "\n"
     s += format_argument("-ms size", "Comma-separated list of marker sizes") + "\n"
     s += format_argument("-nogrid", "Turn the grid on the plot off") + "\n"

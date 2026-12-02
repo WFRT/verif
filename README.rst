@@ -39,6 +39,36 @@ Features
 * Anomaly statistics relative to a baseline like climatology (``-c climfile.txt``)
 * Output to png, jpeg, eps, etc and specify dimensions and resolution (``-f image.png -dpi 300``)
 
+Minimum counts on score maps
+============================
+
+For standard score maps (``-type map``), use ``-nminobs N`` to hide scores at
+locations with fewer than N valid observations. Use ``-nminscore N`` to filter
+on the number of valid observation-forecast pairs, as shown in the interactive
+map bubble. For example::
+
+    verif forecast.txt -m mae -type map -nminobs 20 -nminscore 15
+
+For contingency scores such as hit rate or ETS, ``-nminobsevent N`` hides
+locations with fewer than N observed events, using the same count as the map
+bubble. For example::
+
+    verif forecast.txt -m hit -type map -r 3 -b above -nminobsevent 10
+
+This requires observations and forecasts and a single event interval. If
+multiple event intervals are configured, or the score does not provide
+observed-event counts, a warning is printed and ``-nminobsevent`` is ignored.
+Multiple event intervals remain supported without event-count filtering.
+
+The options can be combined; a point is hidden if any active minimum is not met.
+Without these options, no minimum-count filtering is applied. Counts use the
+selected data and configured observation and forecast fields. Ignored locations,
+their counts, and the input names are printed to the console.
+
+``-nminobs`` requires observations; ``-nminscore`` requires both observations
+and forecasts. The observation-forecast pair count is not necessarily the
+number of cases used to compute a probabilistic or precomputed score.
+
 Resources
 ---------
 
@@ -76,6 +106,8 @@ To upgrade to a newer version of Verif, run the following:
 .. code-block:: bash
 
    pip3 install verif --upgrade
+
+
 
 Examples
 --------

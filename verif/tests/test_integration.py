@@ -113,6 +113,25 @@ class IntegrationTest(unittest.TestCase):
         self.run_with_image("verif examples/raw.txt examples/kf.txt -m ets -b within")
         self.run_with_image("verif examples/raw.txt examples/kf.txt -m ets -b above")
 
+    def test_map_minimum_count_options(self):
+        command = "verif verif/tests/files/file3.txt -m mae -type map"
+        with patch("verif.output.Standard.map", autospec=True) as map_plot:
+            self.run_command(command + " -nminobs 8 -nminscore 7")
+        output = map_plot.call_args.args[0]
+        self.assertEqual(output.nminobs, 8)
+        self.assertEqual(output.nminscore, 7)
+        with patch("verif.output.Standard.map", autospec=True) as map_plot:
+            self.run_command(
+                "verif verif/tests/files/file3.txt -m hit -type map -r 3 -nminobsevent 4"
+            )
+        self.assertEqual(map_plot.call_args.args[0].nminobsevent, 4)
+        for option in ("-nminobs", "-nminscore", "-nminobsevent"):
+            for value in ("-1", "1.5", "invalid"):
+                with self.subTest(option=option, value=value), self.assertRaises(SystemExit):
+                    self.run_command(command + " " + option + " " + value)
+        with self.assertRaises(SystemExit):
+            self.run_command("verif verif/tests/files/file3.txt -m mae -nminobs 1")
+
     def test_option_c(self):
         self.run_with_image("verif examples/raw.txt -c examples/kf.txt -m ets")
 

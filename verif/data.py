@@ -216,10 +216,14 @@ class Data(object):
                 all_fields = set(all_fields) & set(input.get_fields())
         return list(all_fields)
 
+    def has_obs(self):
+        """Whether the configured observation field can be loaded."""
+        return any(input.has_field(self._obs_field) for input in self._inputs)
+
     def has_obs_fcst(self):
         """Whether the configured observation and forecast fields can be loaded."""
         return (
-            any(input.has_field(self._obs_field) for input in self._inputs)
+            self.has_obs()
             and all(input.has_field(self._fcst_field) for input in self._inputs)
         )
 

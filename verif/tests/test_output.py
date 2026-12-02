@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from io import StringIO
 import unittest
 from unittest.mock import patch
 import matplotlib.pyplot as plt
@@ -179,6 +180,53 @@ class TestOutput(unittest.TestCase):
         output._clear_location_info()
         plt.close(axes.figure)
 
+    def test_map_minimum_observation_and_pair_counts(self):
+        cases = (
+            (8, None, {3, 13, 41}, ()),
+            (9, None, {3}, ("Id=13, nobs=8;", "Id=41, nobs=8;")),
+            (None, 8, {3}, ("Id=13, nscore=7;", "Id=41, nscore=7;")),
+            (9, 8, {3}, ("Id=13, nobs=8, nscore=7;", "Id=41, nobs=8, nscore=7;")),
+            (10, None, set(), ("Id=3, nobs=9;",)),
+        )
+        for nminobs, nminscore, expected_ids, messages in cases:
+            with self.subTest(nminobs=nminobs, nminscore=nminscore):
+                inputs = [verif.input.get_input("verif/tests/files/file3.txt")]
+                data = verif.data.Data(inputs=inputs)
+                output = verif.output.Standard(verif.metric.Mae())
+                output.nminobs = nminobs
+                output.nminscore = nminscore
+                output.locinfo = True
+                output.show_missing = True
+                with patch.object(output, "_save_plot"), patch("sys.stdout", new_callable=StringIO) as log:
+                    output.map(data)
+                axes = plt.gcf().axes[0]
+                self.assertEqual(len(axes.lines[0].get_xdata()), 0)
+                if expected_ids:
+                    points, (_, ids, counts, scores, elevations, events) = next(
+                        iter(output._location_info_artists.items())
+                    )
+                    self.assertEqual(set(ids), expected_ids)
+                    self.assertEqual(len(points.get_offsets()), len(expected_ids))
+                else:
+                    self.assertFalse(output._location_info_artists)
+                for message in messages:
+                    self.assertIn(message, log.getvalue())
+                output._clear_location_info()
+                plt.close(axes.figure)
+
+    def test_map_minimum_counts_require_available_fields(self):
+        inputs = [verif.input.get_input("verif/tests/files/file3.txt")]
+        data = verif.data.Data(inputs=inputs)
+        output = verif.output.Standard(verif.metric.Mae())
+        output.nminobs = 1
+        with patch.object(data, "has_obs", return_value=False), self.assertRaises(SystemExit):
+            output.map(data)
+        output.nminobs = None
+        output.nminscore = 1
+        with patch.object(data, "has_obs_fcst", return_value=False), self.assertRaises(SystemExit):
+            output.map(data)
+        plt.close("all")
+
     def test_other_map_metric_has_observation_count(self):
         inputs = [verif.input.get_input("verif/tests/files/file3.txt")]
         data = verif.data.Data(inputs=inputs)
@@ -268,6 +316,55 @@ class TestOutput(unittest.TestCase):
         )
         output._clear_location_info()
         plt.close(axes.figure)
+
+    def test_contingency_map_minimum_observed_events(self):
+        for minimum, expected_ids in ((3, {3, 13, 41}), (4, {3}), (5, {3}), (6, set())):
+            for interactive in (True, False):
+                with self.subTest(minimum=minimum, interactive=interactive):
+                    inputs = [verif.input.get_input("verif/tests/files/file3.txt")]
+                    data = verif.data.Data(inputs=inputs)
+                    output = verif.output.Standard(verif.metric.Hit())
+                    output.thresholds = np.array([3])
+                    output.bin_type = "above"
+                    output.nminobsevent = minimum
+                    output.locinfo = interactive
+                    output.filename = None if interactive else "unused.png"
+                    output.show_missing = True
+                    with patch.object(output, "_save_plot"), patch("sys.stdout", new_callable=StringIO) as log:
+                        output.map(data)
+                    axes = plt.gcf().axes[0]
+                    self.assertEqual(len(axes.collections[0].get_offsets()), len(expected_ids))
+                    self.assertEqual(len(axes.lines[0].get_xdata()), 0)
+                    if interactive and expected_ids:
+                        _, ids, _, _, _, events = next(iter(output._location_info_artists.values()))
+                        self.assertEqual(set(ids), expected_ids)
+                        self.assertTrue(all(count >= minimum for matches in events for _, count in matches))
+                    if minimum > 3:
+                        self.assertIn("Id=13, nobsevent=3;", log.getvalue())
+                        self.assertIn("Id=41, nobsevent=3;", log.getvalue())
+                    output._clear_location_info()
+                    plt.close(axes.figure)
+
+    def test_map_minimum_observed_events_ignored(self):
+        for metric, thresholds, nminscore, expected_count in (
+            (verif.metric.Hit(), [3, 5], None, 3),
+            (verif.metric.Hit(), [3, 5], 8, 1),
+            (verif.metric.Mae(), [3], None, 3),
+        ):
+            with self.subTest(metric=metric, nminscore=nminscore):
+                inputs = [verif.input.get_input("verif/tests/files/file3.txt")]
+                data = verif.data.Data(inputs=inputs)
+                output = verif.output.Standard(metric)
+                output.thresholds = np.array(thresholds)
+                output.nminobsevent = 100
+                output.nminscore = nminscore
+                with patch.object(output, "_save_plot"), patch("verif.util.warning") as warning:
+                    output.map(data)
+                warning.assert_called_once()
+                self.assertIn("-nminobsevent is ignored", warning.call_args.args[0])
+                axes = plt.gcf().axes[0]
+                self.assertEqual(len(axes.collections[0].get_offsets()), expected_count)
+                plt.close(axes.figure)
 
     def test_contingency_map_event_counts_for_multiple_intervals(self):
         inputs = [verif.input.get_input("verif/tests/files/file3.txt")]

@@ -906,6 +906,9 @@ class Standard(Output):
         self.leg_sort = False
         self.show_smoothing_line = False  # Draw a smoothed line through the points
         self.show_missing = False  # Show missing stations on map
+        self.nminobs = None
+        self.nminscore = None
+        self.nminobsevent = None
 
         # Settings
         self._mapLowerPerc = 0    # Lower percentile (%) to show in colourmap
@@ -1321,6 +1324,12 @@ class Standard(Output):
             mpl.gca().set_xticklabels(xticklabels, fontsize=self.tick_font_size)
             mpl.title(axis.label(data.variable), fontsize=self.titlefs)
 
+    def _get_observed_event_count(self, obs, fcst, interval):
+        if not len(obs):
+            return 0
+        a, _, c, _ = self._metric._compute_abcd(obs, fcst, interval)
+        return int(a + c)
+
     def _map_core(self, data):
         F = data.num_inputs
         lats = np.array([loc.lat for loc in data.locations])
@@ -1329,9 +1338,62 @@ class Standard(Output):
         ids = np.array([loc.id for loc in data.locations])
         x, y, _, labels, _ = self._get_x_y(data, verif.axis.Location())
 
+        nminobsevent = self.nminobsevent
+        if nminobsevent is not None:
+            if not isinstance(self._metric, verif.metric.Contingency):
+                verif.util.warning("-nminobsevent is ignored for scores without observed-event counts")
+                nminobsevent = None
+            else:
+                intervals = verif.util.get_intervals(self.bin_type, self.thresholds)
+                if len(intervals) != 1:
+                    verif.util.warning("-nminobsevent is ignored when multiple event intervals are configured")
+                    nminobsevent = None
+
+        filtered = np.zeros(y.shape, dtype=bool)
+        if self.nminobs is not None or self.nminscore is not None or nminobsevent is not None:
+            if self.nminobs is not None and not data.has_obs():
+                verif.util.error("-nminobs requires observations")
+            if self.nminscore is not None and not data.has_obs_fcst():
+                verif.util.error("-nminscore requires observations and forecasts")
+            if nminobsevent is not None and not data.has_obs_fcst():
+                verif.util.error("-nminobsevent requires observations and forecasts")
+            for f in range(F):
+                for i in np.flatnonzero(~np.isnan(y[:, f])):
+                    nobs = None
+                    nscore = None
+                    nobsevent = None
+                    if self.nminobs is not None:
+                        obs = data.get_scores(verif.field.Obs(), f, verif.axis.Location(), i)
+                        nobs = np.count_nonzero(np.isfinite(obs))
+                    if self.nminscore is not None or nminobsevent is not None:
+                        obs, fcst = data.get_scores(
+                            [verif.field.Obs(), verif.field.Fcst()], f, verif.axis.Location(), i
+                        )
+                        valid = np.isfinite(obs) & np.isfinite(fcst)
+                        if self.nminscore is not None:
+                            nscore = np.count_nonzero(valid)
+                        if nminobsevent is not None:
+                            nobsevent = self._get_observed_event_count(obs[valid], fcst[valid], intervals[0])
+                    if ((nobs is not None and nobs < self.nminobs) or
+                            (nscore is not None and nscore < self.nminscore) or
+                            (nobsevent is not None and nobsevent < nminobsevent)):
+                        filtered[i, f] = True
+                        counts = []
+                        if nobs is not None:
+                            counts.append("nobs=%d" % nobs)
+                        if nscore is not None:
+                            counts.append("nscore=%d" % nscore)
+                        if nobsevent is not None:
+                            counts.append("nobsevent=%d" % nobsevent)
+                        print("Ignored: Id=%s, %s; input=%s" % (ids[i], ", ".join(counts), labels[f]))
+            y[filtered] = np.nan
+
         # Colorbar limits should be the same for all subplots
-        clim = [np.nanpercentile(y.flatten(), self._mapLowerPerc),
-                verif.util.nanpercentile(y.flatten(), self._mapUpperPerc)]
+        if np.any(filtered) and not np.any(np.isfinite(y)):
+            clim = [0, 1]
+        else:
+            clim = [np.nanpercentile(y.flatten(), self._mapLowerPerc),
+                    verif.util.nanpercentile(y.flatten(), self._mapUpperPerc)]
 
         cmap = self.cmap
 
@@ -1339,7 +1401,7 @@ class Standard(Output):
         if self.clim is not None:
             clim = self.clim
 
-        std = np.nanstd(y)
+        std = 0 if np.any(filtered) and not np.any(np.isfinite(y)) else np.nanstd(y)
         minDiff = std / 50
 
         if F == 2 and self.show_rank:
@@ -1347,7 +1409,7 @@ class Standard(Output):
         for f in range(F):
             map, x0, y0 = self._setup_map(data, F, f+1)
             is_valid = np.isnan(y[:, f]) == 0
-            is_invalid = np.isnan(y[:, f])
+            is_invalid = np.isnan(y[:, f]) & ~filtered[:, f]
             opts = self._get_plot_options(f)
             plotargs = self._get_transform_args()
 
@@ -1401,11 +1463,7 @@ class Standard(Output):
                         if event_counts is not None:
                             matches = []
                             for interval in intervals:
-                                if len(obs):
-                                    a, _, c, _ = self._metric._compute_abcd(obs, fcst, interval)
-                                    count = int(a + c)
-                                else:
-                                    count = 0
+                                count = self._get_observed_event_count(obs, fcst, interval)
                                 label = " " + str(interval) if len(intervals) > 1 else ""
                                 matches.append((label, count))
                             event_counts.append(matches)
