@@ -1470,8 +1470,8 @@ class Spread(FromField):
     perfect_score = 0
     orientation = -1
 
-    def __init__(self):
-        super(Spread, self).__init__(verif.field.EnsembleSampleVariance(), posttransform=np.sqrt)
+    def __init__(self, check_obs=False):
+        super(Spread, self).__init__(verif.field.EnsembleSampleVariance(), aux=verif.field.Obs() if check_obs else None, posttransform=np.sqrt)
 
     def label(self, variable):
         return "Ensemble spread (" + variable.units + ")"

@@ -1451,7 +1451,7 @@ class SpreadAndSkill(Dual):
     name = "Spread and skill"
 
     def __init__(self):
-        Dual.__init__(self, verif.metric.AdjustedEnsembleMeanRmse(), verif.metric.Spread(), "skill",
+        Dual.__init__(self, verif.metric.AdjustedEnsembleMeanRmse(), verif.metric.Spread(check_obs=True), "skill",
                 "spread", "Spread and skill")
 
 class Hist(Output):
