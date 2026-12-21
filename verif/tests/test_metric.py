@@ -1,5 +1,6 @@
 from __future__ import print_function
 import unittest
+import warnings
 import verif.metric
 import verif.metric_type
 import numpy as np
@@ -249,6 +250,98 @@ class NameTest(unittest.TestCase):
         for metric in metrics:
             self.assertTrue(metric.name != "")
             self.assertTrue(metric.description != "")
+
+
+class TestCrps(unittest.TestCase):
+    """FCrps.compute_crps, in particular for cases where some members are missing (NaN)"""
+
+    @staticmethod
+    def reference(members, obs, fair):
+        """CRPS of one case from the members that are present, with an explicit loop over all pairs"""
+        x = [m for m in members if not np.isnan(m)]
+        n = len(x)
+        if n < (2 if fair else 1):
+            return np.nan
+        mae = sum(abs(xi - obs) for xi in x) / n
+        pairs = sum(abs(x[i] - x[j]) for i in range(n) for j in range(i + 1, n))
+        return mae - pairs / (n * (n - 1) if fair else n**2)
+
+    @staticmethod
+    def compute_crps(ensemble, obs, fair):
+        # Cases without members give numpy warnings (mean of empty slice, division by zero)
+        with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return verif.metric.FCrps.compute_crps(ensemble, obs, fair=fair)
+
+    def compute(self, members, obs, fair):
+        ensemble = np.array(members, float).reshape(1, 1, 1, -1)
+        value = self.compute_crps(ensemble, np.full((1, 1, 1), float(obs)), fair=fair)
+        self.assertEqual(value.shape, (1, 1, 1))
+        return value[0, 0, 0]
+
+    def test_known_values(self):
+        # mean absolute error 4/3, sum over the three pairs 1 + 3 + 2 = 6
+        self.assertAlmostEqual(self.compute([1, 2, 4], 3, fair=True), 4.0 / 3 - 6.0 / 6)
+        self.assertAlmostEqual(self.compute([1, 2, 4], 3, fair=False), 4.0 / 3 - 6.0 / 9)
+        # The order of the members does not matter
+        self.assertAlmostEqual(self.compute([4, 1, 2], 3, fair=True), 1.0 / 3)
+        self.assertAlmostEqual(self.compute([4, 1, 2], 3, fair=False), 2.0 / 3)
+        # Two members: fair CRPS = mean absolute error - half the distance between them
+        self.assertAlmostEqual(self.compute([0, 2], 1, fair=True), 0)
+        self.assertAlmostEqual(self.compute([0, 2], 5, fair=True), 3)
+        # Identical members: no spread term
+        self.assertAlmostEqual(self.compute([2, 2, 2], 3.5, fair=True), 1.5)
+        self.assertAlmostEqual(self.compute([2, 2, 2], 3.5, fair=False), 1.5)
+
+    def test_missing_members(self):
+        """A missing member must give the same score as an ensemble without that member, wherever it is"""
+        nan = np.nan
+        for fair, expected in [(True, 1.0 / 3), (False, 2.0 / 3)]:
+            for members in [
+                [1, 2, 4, nan],
+                [nan, 1, 2, 4],
+                [1, nan, 2, 4],
+                [1, 2, nan, 4],
+                [1, 2, 4, nan, nan, nan],
+                [nan, nan, 1, 2, 4],
+                [nan, 1, nan, 2, nan, 4, nan],
+            ]:
+                self.assertAlmostEqual(self.compute(members, 3, fair=fair), expected, msg="%s fair=%s" % (members, fair))
+
+    def test_too_few_members(self):
+        nan = np.nan
+        for members in [[nan, nan, nan], [nan, 2, nan], [2, nan, nan], [nan, nan, 2]]:
+            self.assertTrue(np.isnan(self.compute(members, 3, fair=True)), msg=str(members))
+        # Without the fair correction, one member is enough: the absolute error
+        self.assertAlmostEqual(self.compute([nan, 2, nan], 3, fair=False), 1)
+        self.assertTrue(np.isnan(self.compute([nan, nan, nan], 3, fair=False)))
+
+    def test_missing_obs(self):
+        self.assertTrue(np.isnan(self.compute([1, 2, 4], np.nan, fair=True)))
+        self.assertTrue(np.isnan(self.compute([1, 2, 4], np.nan, fair=False)))
+
+    def test_array(self):
+        """Complete and incomplete cases in one array, compared case by case with the explicit pair loop"""
+        rng = np.random.RandomState(1)
+        T, L, S, M = 4, 3, 5, 8
+        ensemble = rng.normal(size=(T, L, S, M))
+        obs = rng.normal(size=(T, L, S))
+        ensemble[0, :, :, -3:] = np.nan  # the last members are missing
+        ensemble[1, :, :, :2] = np.nan  # the first members are missing
+        ensemble[2][rng.uniform(size=(L, S, M)) < 0.3] = np.nan  # members are missing at random
+        ensemble[2, 0, 0, :] = np.nan  # no members
+        ensemble[2, 0, 1, 1:] = np.nan  # one member
+        # ensemble[3] is complete
+        for fair in [True, False]:
+            value = self.compute_crps(ensemble, obs, fair=fair)
+            self.assertEqual(value.shape, (T, L, S))
+            for index in np.ndindex(T, L, S):
+                expected = self.reference(ensemble[index], obs[index], fair=fair)
+                msg = "case %s fair=%s" % (index, fair)
+                if np.isnan(expected):
+                    self.assertTrue(np.isnan(value[index]), msg=msg)
+                else:
+                    self.assertAlmostEqual(value[index], expected, msg=msg)
 
 
 class TestBrierScore(unittest.TestCase):
