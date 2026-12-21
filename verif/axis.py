@@ -169,7 +169,7 @@ class Year(Axis):
         return "Year"
 
     def compute_from_times(self, times):
-        dts = [datetime.datetime.utcfromtimestamp(i) for i in times]
+        dts = [verif.util.unixtime_to_datetime(i) for i in times]
         dts = [d.replace(month=1, day=1, hour=0, minute=0, second=0) for d in dts]
         return np.array([calendar.timegm(dt.timetuple()) for dt in dts])
 
@@ -185,7 +185,7 @@ class Month(Axis):
         return "Month"
 
     def compute_from_times(self, times):
-        dts = [datetime.datetime.utcfromtimestamp(i) for i in times]
+        dts = [verif.util.unixtime_to_datetime(i) for i in times]
         dts = [d.replace(day=1, hour=0, minute=0, second=0) for d in dts]
         return np.array([calendar.timegm(dt.timetuple()) for dt in dts])
 
@@ -201,7 +201,7 @@ class Week(Axis):
         return "Week"
 
     def compute_from_times(self, times):
-        dts = [datetime.datetime.utcfromtimestamp(i) for i in times]
+        dts = [verif.util.unixtime_to_datetime(i) for i in times]
         dts = [d.replace(hour=0, minute=0, second=0) for d in dts]
         # Reset datetime such that it is for the first day of the week
         # That is subtract the day of the week from the date
@@ -222,7 +222,7 @@ class Dayofyear(Axis):
         return "Day of year"
 
     def compute_from_times(self, times):
-        dts = [datetime.datetime.utcfromtimestamp(i) for i in times]
+        dts = [verif.util.unixtime_to_datetime(i) for i in times]
         dts = [d.replace(year=2000) for d in dts]
         return np.array([(x - datetime.datetime(year=2000, month=1, day=1)).days + 1 for x in dts])
 
@@ -238,7 +238,7 @@ class Day(Axis):
         return "Day"
 
     def compute_from_times(self, times):
-        dts = [datetime.datetime.utcfromtimestamp(i) for i in times]
+        dts = [verif.util.unixtime_to_datetime(i) for i in times]
         dts = [d.replace(hour=0, minute=0, second=0) for d in dts]
         return np.array([calendar.timegm(dt.timetuple()) for dt in dts])
 
@@ -248,7 +248,7 @@ class Dayofmonth(Axis):
         return "Day of month"
 
     def compute_from_times(self, times):
-        return np.array([datetime.datetime.utcfromtimestamp(i).day for i in times])
+        return np.array([verif.util.unixtime_to_datetime(i).day for i in times])
 
 
 class Monthofyear(Axis):
@@ -256,7 +256,7 @@ class Monthofyear(Axis):
         return "Month of year"
 
     def compute_from_times(self, times):
-        return np.array([datetime.datetime.utcfromtimestamp(i).month for i in times])
+        return np.array([verif.util.unixtime_to_datetime(i).month for i in times])
 
 
 class Obs(Axis):
