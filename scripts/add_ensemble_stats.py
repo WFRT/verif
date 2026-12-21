@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib.pylab as mpl
 import argparse
 import verif.util
+import verif.metric
 import netCDF4
 import shutil
 import scipy.interpolate
@@ -49,7 +50,7 @@ def main():
             if "ensemble_crps" not in file.variables:
                 file.createvariable("ensemble_crps", "f4", ("time", "leadtime", "location"))
 
-            crps = compute_crps(ensemble, file.variables["obs"][:], num_members)
+            crps = verif.metric.FCrps.compute_crps(ensemble, file.variables["obs"][:])
             num_valid_members = np.sum(~np.isnan(ensemble), axis=3)
             crps[num_valid_members != num_members] = np.nan
             file.variables["ensemble_crps"][:] = crps
@@ -87,40 +88,6 @@ def main():
         var[:] = analysis
 
     os.remove(filename_backup)
-
-
-def compute_crps(preds, targets, num_members, fair=True) -> np.ndarray:
-    """Continuous Ranked Probability Score (CRPS).
-
-    Taken from bris-inference
-
-    Args:
-        preds: numpy.ndarray
-            Predictions, shape (time, leadtime, location, ens_size)
-        targets: numpy.ndarray
-            Targets, shape (time, leadtime, location)
-        fair: bool
-            Defaults to true
-
-    Returns:
-        crps: numpy.ndarray
-            Shape (time, leadtime, location)
-    """
-
-    coef = (
-        -1.0 / (num_members * (num_members - 1))
-        if fair
-        else -1.0 / (num_members**2)
-    )
-
-    mae = np.mean(np.abs(targets[..., None] - preds), axis=-1)
-
-    # var = np.abs(preds[..., None] - preds[..., None, :])
-    var = np.zeros(preds.shape[:-1])
-    for i in range(num_members):  # loop version to reduce memory usage
-        var += np.sum(np.abs(preds[..., i, None] - preds[..., i + 1 :]), axis=-1)
-    var *= coef
-    return mae + var
 
 
 if __name__ == "__main__":
