@@ -162,6 +162,7 @@ class TestParseNumbers(unittest.TestCase):
 
     def test_unixtime_to_date(self):
         self.assertEqual(20161001, verif.util.unixtime_to_date(1475280000))
+        self.assertEqual(19001201, verif.util.unixtime_to_date(np.int64(-2180131200)))
 
 
 class TestGetDate(unittest.TestCase):

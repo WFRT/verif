@@ -42,6 +42,12 @@ def date_to_datenum(date):
     return matplotlib.dates.date2num(datetime.datetime(year, month, day, 0))
 
 
+def unixtime_to_datetime(unixtime):
+    """Convert Unix seconds to a naive UTC datetime, including dates before 1970."""
+    # Windows can reject negative timestamps in utcfromtimestamp.
+    return datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=float(unixtime))
+
+
 def unixtime_to_datenum(time):
     """ Converts unixtime into datenum
 
@@ -51,7 +57,7 @@ def unixtime_to_datenum(time):
     Returns:
        int: datenum value
     """
-    dt = datetime.datetime.utcfromtimestamp(time)
+    dt = unixtime_to_datetime(time)
     return matplotlib.dates.date2num(dt)
 
 
@@ -124,7 +130,7 @@ def unixtime_to_date(unixtime):
     Returns:
        int: date in YYYYMMDD
     """
-    dt = datetime.datetime.utcfromtimestamp(int(unixtime))
+    dt = unixtime_to_datetime(int(unixtime))
     date = dt.year * 10000 + dt.month * 100 + dt.day
     return date
 
