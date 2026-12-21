@@ -2624,7 +2624,7 @@ class RankHist(Output):
             # Draw red confidence band
             if self._show_expected_line():
                 # Multiply by 100 to get to percent
-                std = verif.metric.PitHistDev.deviation_std(rank, num_members) * 100
+                std = verif.metric.PitHistDev.deviation_std(rank, num_members + 1) * 100
 
                 lower = [expected - 2 * std, expected - 2 * std]
                 upper = [expected + 2 * std, expected + 2 * std]
