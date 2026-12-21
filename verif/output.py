@@ -2777,7 +2777,11 @@ class Reliability(Output):
                 clim = np.mean(obs)
                 # Compute frequencies
                 for i in range(len(edges) - 1):
-                    q = (p >= edges[i]) & (p < edges[i + 1])
+                    if edges[i + 1] == 1:
+                        # This ensures we have a point where all members are above the threshold
+                        q = (p >= edges[i])
+                    else:
+                        q = (p >= edges[i]) & (p < edges[i + 1])
                     I = np.where(q)[0]
                     if len(I) > 0:
                         n[f, i] = len(obs[I])
