@@ -142,6 +142,19 @@ class TestObsFcstBased(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(expected[m][i], value)
 
+    def test_leps_perfect_forecasts(self):
+        metric = verif.metric.Leps()
+        for obs in (np.array([3, 1, 1, 5]), np.array([10])):
+            self.assertEqual(metric.compute_from_obs_fcst(obs, obs), 0)
+
+    def test_leps_empirical_cdf(self):
+        metric = verif.metric.Leps()
+        obs = np.array([3, 1, 1, 5])
+        fcst = np.array([2, 0, 3, 8])
+        # The observation CDF gives counts [3, 2, 2, 4] and [2, 0, 3, 4].
+        self.assertEqual(metric.compute_from_obs_fcst(obs, fcst), 0.25)
+        self.assertEqual(metric.compute_from_obs_fcst(obs[::-1], fcst[::-1]), 0.25)
+
     def test_obs_axis(self):
         data = get(["file1.txt"])
         metric = verif.metric.Mae()

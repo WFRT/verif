@@ -624,21 +624,10 @@ class Leps(ObsFcstBased):
     orientation = -1
 
     def _compute_from_obs_fcst(self, obs, fcst):
-        N = len(obs)
-        # Compute obs quantiles
-        Iobs = np.array(np.argsort(obs), 'float')
-        qobs = Iobs / N
-
-        # Compute the quantiles that the forecasts are relative
-        # to the observations
-        qfcst = np.zeros(N, 'float')
+        # Evaluate both values against the same empirical observation CDF.
         sortobs = np.sort(obs)
-        for i in range(0, N):
-            I = np.where(fcst[i] < sortobs)[0]
-            if len(I > 0):
-                qfcst[i] = float(I[0]) / N
-            else:
-                qfcst[i] = 1
+        qobs = np.searchsorted(sortobs, obs, side="right") / len(obs)
+        qfcst = np.searchsorted(sortobs, fcst, side="right") / len(obs)
         return np.mean(abs(qfcst - qobs))
 
     def label(self, variable):
