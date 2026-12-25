@@ -143,6 +143,21 @@ class TestObsFcstBased(unittest.TestCase):
                 else:
                     self.assertAlmostEqual(expected[m][i], value)
 
+    def test_alphaindex(self):
+        # 0 for a perfect forecast, 1 when forecast and observation anomalies
+        # are uncorrelated and 2 when they are opposite
+        metric = verif.metric.Alphaindex()
+        obs = np.array([1.0, -1.0, 1.0, -1.0])
+        value = metric.compute_from_obs_fcst(obs, obs.copy())
+        self.assertAlmostEqual(metric.perfect_score, value)
+        # A constant bias does not change the anomalies
+        value = metric.compute_from_obs_fcst(obs, obs + 3)
+        self.assertAlmostEqual(0, value)
+        value = metric.compute_from_obs_fcst(obs, np.array([1.0, 1.0, -1.0, -1.0]))
+        self.assertAlmostEqual(1, value)
+        value = metric.compute_from_obs_fcst(obs, -obs)
+        self.assertAlmostEqual(metric.max, value)
+
     def test_obs_axis(self):
         data = get(["file1.txt"])
         metric = verif.metric.Mae()
